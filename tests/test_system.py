@@ -8,7 +8,6 @@ def used(client, u):
     return client.get("/api/auth/me", headers=u["h"]).json()["used_bytes"]
 
 
-# ---------- authentication ----------
 def test_register_login_valid_and_invalid(client, make_user):
     u = make_user()
     bad = client.post("/api/auth/register", json={"username": "x" + u["name"], "email": "a@example.com", "password": "short"})
@@ -43,7 +42,6 @@ def test_unauthorized_access(client, make_user):
     assert client.get("/api/admin/logs", headers=u["h"]).status_code == 403
 
 
-# ---------- upload / validation ----------
 def test_upload_download_and_metadata(client, make_user):
     u = make_user()
     data = pdf(5000)
@@ -56,7 +54,6 @@ def test_upload_download_and_metadata(client, make_user):
     assert any(x["id"] == f["id"] for x in client.get("/api/files", headers=u["h"]).json())
     d = client.get(f"/api/files/{f['id']}/download", headers=u["h"])
     assert d.status_code == 200 and d.content == data
-    # stored on disk under a unique random name, not the original name
     from app.database import SessionLocal
     from app.models import FileRecord
     with SessionLocal() as db:
@@ -80,7 +77,8 @@ def test_large_file_rejected(client, make_user):
 
 def test_quota_limit_and_accounting(client, make_user, admin_h):
     u = make_user()
-    r = client.patch(f"/api/admin/users/{u['id']}", headers=admin_h, json={"quota_mb": 1})
+    up(client, u["h"], "first.pdf", pdf(1000))      # first upload earns a one-time bonus ...
+    r = client.patch(f"/api/admin/users/{u['id']}", headers=admin_h, json={"quota_mb": 1})   # ... admin sets the TOTAL
     assert r.status_code == 200
     assert up(client, u["h"], "a.pdf", pdf(600_000)).status_code == 201
     assert up(client, u["h"], "b.pdf", pdf(600_000)).status_code == 413
@@ -95,10 +93,9 @@ def test_duplicate_detection(client, make_user):
     assert r.status_code == 409 and "Duplicate" in r.json()["detail"]
     assert up(client, u["h"], "two.pdf", data, extra={"allow_duplicate": "true"}).status_code == 201
     other = make_user()
-    assert up(client, other["h"], "one.pdf", data).status_code == 201   # other users unaffected
+    assert up(client, other["h"], "one.pdf", data).status_code == 201
 
 
-# ---------- isolation ----------
 def test_user_cannot_access_other_users_files(client, make_user):
     a, b = make_user(), make_user()
     fid = up(client, a["h"]).json()["id"]
@@ -109,7 +106,6 @@ def test_user_cannot_access_other_users_files(client, make_user):
     assert all(x["id"] != fid for x in client.get("/api/files", headers=b["h"]).json())
 
 
-# ---------- recycle bin ----------
 def test_recycle_bin_flow(client, make_user):
     u = make_user()
     before = used(client, u)
@@ -123,14 +119,12 @@ def test_recycle_bin_flow(client, make_user):
     assert client.get(f"/api/files/{f['id']}/download", headers=u["h"]).status_code == 404
     assert client.post(f"/api/trash/{f['id']}/restore", headers=u["h"]).status_code == 200
     assert used(client, u) == after_upload
-    # permanent delete only from the bin
     assert client.delete(f"/api/trash/{f['id']}", headers=u["h"]).status_code == 400
     client.delete(f"/api/files/{f['id']}", headers=u["h"])
     assert client.delete(f"/api/trash/{f['id']}", headers=u["h"]).status_code == 204
     assert client.post(f"/api/trash/{f['id']}/restore", headers=u["h"]).status_code == 404
 
 
-# ---------- versions ----------
 def test_versioning_and_restore(client, make_user):
     u = make_user()
     v1, v2 = pdf(3000), pdf(3500)
@@ -140,7 +134,6 @@ def test_versioning_and_restore(client, make_user):
     assert client.get(f"/api/files/{f['id']}/download", headers=u["h"]).content == v2
     vs = client.get(f"/api/files/{f['id']}/versions", headers=u["h"]).json()
     assert [v["version"] for v in vs["versions"]] == [1]
-    # same content / wrong type rejected
     assert client.post(f"/api/files/{f['id']}/versions", headers=u["h"], files={"file": ("ver.pdf", v2)}).status_code == 409
     assert client.post(f"/api/files/{f['id']}/versions", headers=u["h"], files={"file": ("x.png", png())}).status_code in (400, 415)
     rr = client.post(f"/api/files/{f['id']}/versions/1/restore", headers=u["h"])
@@ -150,44 +143,37 @@ def test_versioning_and_restore(client, make_user):
     assert [v["version"] for v in vs["versions"]] == [2]
 
 
-# ---------- sharing ----------
 def test_share_link_expiry_revoke_and_permissions(client, make_user):
     u = make_user()
     data = pdf(2500)
     f = up(client, u["h"], "share.pdf", data).json()
     s = client.post(f"/api/files/{f['id']}/shares", headers=u["h"], json={"permission": "download", "expires_minutes": 30}).json()
     tok = s["token"]
-    assert client.get(f"/api/share/{tok}").json()["name"] == "share.pdf"       # no login needed
+    assert client.get(f"/api/share/{tok}").json()["name"] == "share.pdf"
     c = client.get(f"/api/share/{tok}/content")
     assert c.status_code == 200 and c.content == data and "attachment" in c.headers["content-disposition"]
     assert client.get("/api/share/not-a-real-token").status_code == 404
-    # view-only link is inline
     sv = client.post(f"/api/files/{f['id']}/shares", headers=u["h"], json={"permission": "view"}).json()
     assert "inline" in client.get(f"/api/share/{sv['token']}/content").headers["content-disposition"]
-    # download limit
     sl = client.post(f"/api/files/{f['id']}/shares", headers=u["h"], json={"max_downloads": 1}).json()
     assert client.get(f"/api/share/{sl['token']}/content").status_code == 200
     assert client.get(f"/api/share/{sl['token']}/content").status_code == 404
-    # expiry
     from app.database import SessionLocal
     from app.models import ShareLink, utcnow
     with SessionLocal() as db:
         db.get(ShareLink, s["id"]).expires_at = utcnow() - timedelta(minutes=1)
         db.commit()
     assert client.get(f"/api/share/{tok}").status_code == 404
-    # revoke
     assert client.delete(f"/api/shares/{sv['id']}", headers=u["h"]).status_code == 204
     assert client.get(f"/api/share/{sv['token']}").status_code == 404
-    # raw token is not stored in DB
     with SessionLocal() as db:
         assert db.query(ShareLink).filter(ShareLink.token_hash == tok).first() is None
 
 
-# ---------- vault ----------
 def test_secure_vault(client, make_user):
     u = make_user()
     h = u["h"]
-    assert up(client, h, "v.pdf", path="/api/vault/upload").status_code == 403         # locked
+    assert up(client, h, "v.pdf", path="/api/vault/upload").status_code == 403
     assert client.get("/api/vault/files", headers=h).status_code == 403
     assert client.post("/api/vault/setup", headers=h, json={"pin": "12"}).status_code == 422
     assert client.post("/api/vault/setup", headers=h, json={"pin": "482913"}).status_code == 201
@@ -197,12 +183,11 @@ def test_secure_vault(client, make_user):
     f = up(client, h, "secret.pdf", pdf(2222), path="/api/vault/upload", headers=vh)
     assert f.status_code == 201 and f.json()["is_vault"] is True
     fid = f.json()["id"]
-    assert all(x["id"] != fid for x in client.get("/api/files", headers=h).json())    # hidden from normal list
-    assert client.get(f"/api/files/{fid}/download", headers=h).status_code == 403       # needs PIN token
+    assert all(x["id"] != fid for x in client.get("/api/files", headers=h).json())
+    assert client.get(f"/api/files/{fid}/download", headers=h).status_code == 403
     assert client.get(f"/api/files/{fid}/download", headers={**h, **vh}).status_code == 200
     assert client.get("/api/vault/files", headers={**h, **vh}).json()[0]["id"] == fid
     assert client.post(f"/api/files/{fid}/shares", headers={**h, **vh}, json={}).status_code == 400
-    # another user cannot use my vault token
     other = make_user()
     assert client.get("/api/vault/files", headers={**other["h"], **vh}).status_code == 403
 
@@ -215,7 +200,6 @@ def test_vault_lockout_after_wrong_pins(client, make_user):
     assert client.post("/api/vault/unlock", headers=u["h"], json={"pin": "1357"}).status_code == 429
 
 
-# ---------- admin & logs ----------
 def test_admin_access_and_logs_have_no_secrets(client, make_user, admin_h):
     u = make_user()
     up(client, u["h"])
@@ -228,8 +212,7 @@ def test_admin_access_and_logs_have_no_secrets(client, make_user, admin_h):
     assert {"login", "login_failed", "upload", "register"} <= actions
     blob = str(logs)
     assert PASSWORD not in blob and "WrongPass1" not in blob and "Admin12345" not in blob
-    mine = client.get("/api/me/logs", headers=u["h"]).json()
-    assert all(True for _ in mine) and len(mine) >= 3
+    assert len(client.get("/api/me/logs", headers=u["h"]).json()) >= 3
 
 
 def test_disabled_user_cannot_login_or_use_token(client, make_user, admin_h):

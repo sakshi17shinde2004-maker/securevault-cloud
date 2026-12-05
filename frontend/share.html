@@ -1,21 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shared file - SecureVault Cloud</title>
+  <script>
+    (function () { try { var p = localStorage.getItem('sv_theme') || 'system';
+      var d = p === 'dark' || (p === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-bs-theme', d ? 'dark' : 'light'); } catch (e) { } })();
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="css/style.css" rel="stylesheet">
 </head>
 <body>
-<div class="container"><div class="card auth-card shadow-sm"><div class="card-body p-4 text-center">
-  <h1 class="h5 brand mb-3">SecureVault Cloud</h1>
-  <div id="msg" class="text-muted">Checking link…</div>
-  <div id="box" class="d-none">
-    <p class="mb-1 fw-semibold" id="fname"></p>
-    <p class="small text-muted" id="fmeta"></p>
-    <button id="go" class="btn btn-sv"></button>
-  </div>
-</div></div></div>
+<div class="share-wrap">
+  <div class="card" style="max-width:420px;width:100%"><div class="card-body p-4 text-center">
+    <div class="d-inline-flex align-items-center gap-2 fw-bold mb-3"><i class="bi bi-shield-lock-fill" style="color:var(--brand);font-size:1.4rem"></i>SecureVault Cloud</div>
+    <div id="msg" class="text-muted py-3">Checking link&hellip;</div>
+    <div id="box" class="d-none">
+      <span class="ftile c-gray mx-auto mb-2" style="width:64px;height:64px;font-size:2rem"><i class="bi bi-file-earmark"></i></span>
+      <p class="mb-1 fw-bold" id="fname" style="word-break:break-word"></p>
+      <p class="small text-muted" id="fmeta"></p>
+      <button id="go" class="btn btn-sv w-100"></button>
+    </div>
+  </div></div>
+</div>
 <script>
 const token = new URLSearchParams(location.search).get('token') || '';
 const msg = document.getElementById('msg'), box = document.getElementById('box');
@@ -27,14 +37,14 @@ let info = null;
     info = await r.json();
     document.getElementById('fname').textContent = info.name;
     document.getElementById('fmeta').textContent =
-      (info.size / 1024).toFixed(1) + ' KB · expires ' + new Date(info.expires_at + 'Z').toLocaleString();
+      (info.size / 1024).toFixed(1) + ' KB \u00b7 expires ' + new Date(info.expires_at + 'Z').toLocaleString();
     document.getElementById('go').textContent = info.permission === 'view' ? 'Open file' : 'Download file';
     msg.classList.add('d-none'); box.classList.remove('d-none');
-  } catch (e) { msg.textContent = e.message; msg.className = 'text-danger'; }
+  } catch (e) { msg.textContent = e.message; msg.className = 'text-danger py-3'; }
 })();
 document.getElementById('go').onclick = async () => {
   const r = await fetch('/api/share/' + encodeURIComponent(token) + '/content');
-  if (!r.ok) { msg.textContent = (await r.json()).detail; msg.className = 'text-danger'; msg.classList.remove('d-none'); return; }
+  if (!r.ok) { msg.textContent = (await r.json()).detail; msg.className = 'text-danger py-3'; return; }
   const url = URL.createObjectURL(await r.blob());
   if (info.permission === 'view') { window.open(url, '_blank'); return; }
   const a = document.createElement('a'); a.href = url; a.download = info.name; a.click();

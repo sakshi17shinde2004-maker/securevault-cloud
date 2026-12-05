@@ -5,7 +5,7 @@ from fastapi import HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import ActivityLog, FileRecord, FileVersion, User, utcnow
+from .models import (ActivityLog, FileRecord, FileVersion, Folder, StorageBonus, User, utcnow)
 from .security import sha256_bytes
 from .storage import get_storage
 from .validators import validate_upload
@@ -24,14 +24,39 @@ def iso(dt):
 def file_out(f: FileRecord) -> dict:
     return {"id": f.id, "name": f.original_name, "extension": f.extension, "category": f.category,
             "size": f.size_bytes, "sha256": f.sha256, "version": f.current_version,
-            "is_vault": f.is_vault, "created_at": iso(f.created_at),
+            "is_vault": f.is_vault, "folder_id": f.folder_id, "created_at": iso(f.created_at),
             "updated_at": iso(f.updated_at), "deleted_at": iso(f.deleted_at)}
 
 
 def user_out(u: User) -> dict:
     return {"id": u.id, "username": u.username, "email": u.email, "role": u.role,
             "quota_bytes": u.quota_bytes, "used_bytes": u.used_bytes, "is_active": u.is_active,
-            "vault_configured": bool(u.vault_pin_hash), "created_at": iso(u.created_at)}
+            "vault_configured": bool(u.vault_pin_hash), "display_name": u.display_name,
+            "has_avatar": bool(u.avatar_path), "created_at": iso(u.created_at)}
+
+
+BONUSES = {   # kind -> (MB, label). Each can be earned only once per user.
+    "profile_photo": (10, "Add a profile photo"),
+    "vault_pin": (20, "Create your Vault PIN"),
+    "first_upload": (20, "Upload your first file"),
+}
+
+
+def grant_bonus(db: Session, user: User, kind: str, ip=None) -> int:
+    mb, _ = BONUSES[kind]
+    if db.query(StorageBonus).filter(StorageBonus.user_id == user.id, StorageBonus.kind == kind).first():
+        return 0
+    db.add(StorageBonus(user_id=user.id, kind=kind, mb=mb))
+    user.quota_bytes += mb * 1024 * 1024
+    log(db, user.id, "bonus_storage", None, f"{kind} +{mb} MB", ip)
+    return mb
+
+
+def get_folder_owned(db: Session, user: User, folder_id: int) -> Folder:
+    fd = db.get(Folder, folder_id)
+    if not fd or fd.owner_id != user.id:
+        raise HTTPException(404, "Folder not found")
+    return fd
 
 
 def read_upload(upload: UploadFile) -> bytes:
@@ -53,7 +78,7 @@ def _new_key(user: User, ext: str) -> str:
 
 
 def create_file(db: Session, user: User, filename: str, data: bytes, is_vault: bool,
-                allow_duplicate: bool, ip) -> FileRecord:
+                allow_duplicate: bool, ip, folder_id=None) -> FileRecord:
     name, ext, category, mime = validate_upload(filename, data)
     digest = sha256_bytes(data)
     if not allow_duplicate:
@@ -63,18 +88,21 @@ def create_file(db: Session, user: User, filename: str, data: bytes, is_vault: b
                .first())
         if dup:
             raise HTTPException(409, f"Duplicate file: identical content already uploaded as '{dup.original_name}'")
+    if folder_id is not None and not is_vault:
+        get_folder_owned(db, user, folder_id)
     check_quota(user, len(data))
     key = _new_key(user, ext)
     storage = get_storage()
     storage.save(key, data, mime)
     f = FileRecord(owner_id=user.id, original_name=name, storage_path=key, mime_type=mime,
                    extension=ext, size_bytes=len(data), sha256=digest, category=category,
-                   is_vault=is_vault)
+                   is_vault=is_vault, folder_id=None if is_vault else folder_id)
     user.used_bytes += len(data)
     db.add(f)
     try:
         db.flush()
         log(db, user.id, "vault_upload" if is_vault else "upload", f.id, name, ip)
+        grant_bonus(db, user, "first_upload", ip)
         db.commit()
     except Exception:
         db.rollback()

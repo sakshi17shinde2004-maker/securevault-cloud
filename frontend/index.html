@@ -1,149 +1,267 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SecureVault Cloud</title>
+  <script>
+    /* apply saved theme before first paint (no flash) */
+    (function () {
+      try {
+        var p = localStorage.getItem('sv_theme') || 'system';
+        var d = p === 'dark' || (p === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-bs-theme', d ? 'dark' : 'light');
+      } catch (e) { }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="css/style.css" rel="stylesheet">
 </head>
 <body>
 <div id="toast-area"></div>
 
-<!-- ===== Sign in / Register ===== -->
-<section id="auth-view" class="container">
-  <div class="card auth-card shadow-sm">
-    <div class="card-body p-4">
-      <h1 class="h4 brand mb-1">SecureVault Cloud</h1>
-      <p class="text-muted small mb-3">Your private file vault.</p>
-      <ul class="nav nav-pills mb-3">
-        <li class="nav-item"><button class="nav-link active" data-auth="login">Sign in</button></li>
-        <li class="nav-item"><button class="nav-link" data-auth="register">Create account</button></li>
-      </ul>
-      <div id="auth-error" class="alert alert-danger py-2 d-none"></div>
-      <form id="login-form">
-        <div class="mb-3"><label class="form-label">Username or email</label><input id="login-user" class="form-control" autocomplete="username" required></div>
-        <div class="mb-3"><label class="form-label">Password</label><input id="login-pass" type="password" class="form-control" autocomplete="current-password" required></div>
-        <button class="btn btn-sv w-100">Sign in</button>
-      </form>
-      <form id="register-form" class="d-none">
-        <div class="mb-3"><label class="form-label">Username</label><input id="reg-user" class="form-control" pattern="[A-Za-z0-9_]{3,30}" title="3-30 letters, digits or underscore" required></div>
-        <div class="mb-3"><label class="form-label">Email</label><input id="reg-email" type="email" class="form-control" required></div>
-        <div class="mb-3"><label class="form-label">Password</label><input id="reg-pass" type="password" class="form-control" minlength="8" autocomplete="new-password" required>
-          <div class="form-text">At least 8 characters, with a letter and a digit.</div></div>
-        <button class="btn btn-sv w-100">Create account</button>
-      </form>
-    </div>
-  </div>
-</section>
+<!-- ================= SIGN IN / REGISTER ================= -->
+<section id="auth-view">
+  <div class="auth-shell">
+    <aside class="auth-hero">
+      <div class="logo"><i class="bi bi-shield-lock-fill"></i><span>SecureVault Cloud</span></div>
+      <div>
+        <div class="vault-door"><i class="bi bi-lock-fill"></i></div>
+        <h2>Your files, behind a locked door.</h2>
+        <p class="lead-sm mb-4">Store, version and share files without giving anyone more access than you intend.</p>
+        <div class="feature"><i class="bi bi-person-lock"></i><span>Private by default. Only you can open your files.</span></div>
+        <div class="feature"><i class="bi bi-safe2"></i><span>A PIN-protected vault for your most sensitive files.</span></div>
+        <div class="feature"><i class="bi bi-link-45deg"></i><span>Share links that expire and can be revoked.</span></div>
+        <div class="feature"><i class="bi bi-recycle"></i><span>Recycle bin and version history for every file.</span></div>
+      </div>
+      <small style="color:#7f8db0">Final-year CSE project</small>
+    </aside>
 
-<!-- ===== Main app ===== -->
-<section id="app-view" class="d-none">
-  <nav class="navbar navbar-dark navbar-sv px-3">
-    <span class="navbar-brand brand mb-0">SecureVault Cloud</span>
-    <div class="d-flex align-items-center gap-3 text-white">
-      <span id="who" class="small"></span>
-      <button id="logout" class="btn btn-outline-light btn-sm">Sign out</button>
-    </div>
-  </nav>
-
-  <div class="container py-4">
-    <div class="card shadow-sm mb-3"><div class="card-body py-3">
-      <div class="d-flex justify-content-between small mb-1"><span>Storage</span><span id="quota-text"></span></div>
-      <div class="progress" style="height:10px"><div id="quota-bar" class="progress-bar bg-success" style="width:0%"></div></div>
-    </div></div>
-
-    <ul class="nav nav-pills mb-3" id="main-nav">
-      <li class="nav-item"><button class="nav-link active" data-tab="files">My files</button></li>
-      <li class="nav-item"><button class="nav-link" data-tab="vault">Secure vault</button></li>
-      <li class="nav-item"><button class="nav-link" data-tab="trash">Recycle bin</button></li>
-      <li class="nav-item"><button class="nav-link" data-tab="logs">Activity</button></li>
-      <li class="nav-item d-none" id="admin-nav"><button class="nav-link" data-tab="admin">Admin</button></li>
-    </ul>
-
-    <!-- My files -->
-    <div class="tab-section" id="tab-files">
-      <div class="card shadow-sm mb-3"><div class="card-body">
-        <form id="upload-form" class="row g-2 align-items-end">
-          <div class="col-md-6"><label class="form-label">Upload a file</label>
-            <input type="file" id="upload-file" class="form-control" required></div>
-          <div class="col-md-3"><div class="form-check"><input class="form-check-input" type="checkbox" id="upload-dup">
-            <label class="form-check-label small" for="upload-dup">Allow duplicate</label></div></div>
-          <div class="col-md-3"><button class="btn btn-sv w-100">Upload</button></div>
+    <main class="auth-panel">
+      <button class="icon-btn theme-toggle" title="Switch light / dark theme" aria-label="Switch theme"><i class="bi theme-icon bi-moon-stars"></i></button>
+      <div class="auth-box">
+        <h1 class="h3 fw-bold mb-1">Welcome</h1>
+        <p class="text-muted mb-0">Sign in to open your vault.</p>
+        <div class="auth-tabs">
+          <button class="active" data-auth="login">Sign in</button>
+          <button data-auth="register">Create account</button>
+        </div>
+        <div id="auth-error" class="alert alert-danger py-2 d-none"></div>
+        <form id="login-form">
+          <div class="mb-3"><label class="form-label fw-semibold">Username or email</label><input id="login-user" class="form-control" autocomplete="username" required></div>
+          <div class="mb-3"><label class="form-label fw-semibold">Password</label><input id="login-pass" type="password" class="form-control" autocomplete="current-password" required></div>
+          <button class="btn btn-sv w-100">Sign in</button>
         </form>
-        <div class="form-text">Allowed: PDF, TXT, CSV, DOCX, XLSX, PPTX, PNG, JPG, GIF, ZIP.</div>
-      </div></div>
-      <div class="row g-2 mb-2">
-        <div class="col-md-6"><input id="search" class="form-control" placeholder="Search by file name"></div>
-        <div class="col-md-3"><select id="cat" class="form-select"><option value="">All categories</option>
-          <option>Documents</option><option>Images</option><option>Archives</option></select></div>
+        <form id="register-form" class="d-none">
+          <div class="mb-3"><label class="form-label fw-semibold">Username</label><input id="reg-user" class="form-control" pattern="[A-Za-z0-9_]{3,30}" title="3-30 letters, digits or underscore" required></div>
+          <div class="mb-3"><label class="form-label fw-semibold">Email</label><input id="reg-email" type="email" class="form-control" required></div>
+          <div class="mb-3"><label class="form-label fw-semibold">Password</label><input id="reg-pass" type="password" class="form-control" minlength="8" autocomplete="new-password" required>
+            <div class="form-text">At least 8 characters, with a letter and a digit.</div></div>
+          <button class="btn btn-sv w-100">Create account</button>
+        </form>
       </div>
-      <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover mb-0">
-        <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Version</th><th>Uploaded</th><th class="text-end">Actions</th></tr></thead>
-        <tbody id="files-body"></tbody></table></div></div>
-    </div>
+    </main>
+  </div>
+</section>
 
-    <!-- Vault -->
-    <div class="tab-section d-none" id="tab-vault">
-      <div id="vault-setup" class="card shadow-sm d-none"><div class="card-body">
-        <h2 class="h5">Create your Vault PIN</h2>
-        <p class="text-muted small">Choose 4 to 8 digits. You will need it every time you open the vault.</p>
-        <form id="vault-setup-form" class="row g-2">
-          <div class="col-md-4"><input id="setup-pin" type="password" inputmode="numeric" pattern="\d{4,8}" class="form-control" placeholder="PIN" required></div>
-          <div class="col-md-4"><input id="setup-pin2" type="password" inputmode="numeric" pattern="\d{4,8}" class="form-control" placeholder="Repeat PIN" required></div>
-          <div class="col-md-4"><button class="btn btn-sv w-100">Create PIN</button></div>
-        </form></div></div>
-      <div id="vault-locked" class="card shadow-sm d-none"><div class="card-body">
-        <h2 class="h5">Vault is locked</h2>
-        <form id="vault-unlock-form" class="row g-2">
-          <div class="col-md-4"><input id="unlock-pin" type="password" inputmode="numeric" class="form-control" placeholder="Vault PIN" required></div>
-          <div class="col-md-3"><button class="btn btn-sv w-100">Unlock</button></div>
-        </form></div></div>
-      <div id="vault-open" class="d-none">
-        <div class="card shadow-sm mb-3"><div class="card-body">
-          <div class="d-flex justify-content-between mb-2"><h2 class="h5 mb-0">Vault is open</h2>
-            <button id="vault-lock" class="btn btn-outline-secondary btn-sm">Lock vault</button></div>
-          <form id="vault-upload-form" class="row g-2 align-items-end">
-            <div class="col-md-9"><input type="file" id="vault-file" class="form-control" required></div>
-            <div class="col-md-3"><button class="btn btn-sv w-100">Upload to vault</button></div>
-          </form></div></div>
-        <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover mb-0">
-          <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Version</th><th>Uploaded</th><th class="text-end">Actions</th></tr></thead>
-          <tbody id="vault-body"></tbody></table></div></div>
+<!-- ================= APP ================= -->
+<section id="app-view" class="d-none">
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="logo"><i class="bi bi-shield-lock-fill"></i><span>SecureVault</span></div>
+      <nav id="main-nav">
+        <button class="side-link active" data-tab="files"><i class="bi bi-folder2-open"></i>My files</button>
+        <button class="side-link" data-tab="vault"><i class="bi bi-safe2-fill"></i>Secure vault</button>
+        <button class="side-link" data-tab="trash"><i class="bi bi-trash3"></i>Recycle bin</button>
+        <button class="side-link" data-tab="logs"><i class="bi bi-activity"></i>Activity</button>
+        <button class="side-link d-none" id="admin-nav" data-tab="admin"><i class="bi bi-speedometer2"></i>Admin<span class="badge text-bg-warning ms-auto d-none" id="req-badge"></span></button>
+      </nav>
+      <div class="storage-card" data-tab="profile" title="Storage &amp; extra space">
+        <div class="ring" id="ring"><span id="ring-pct">0%</span></div>
+        <div><strong>Storage</strong><small id="quota-text">0 B of 0 B</small><small>Get more space</small></div>
       </div>
-    </div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
 
-    <!-- Trash -->
-    <div class="tab-section d-none" id="tab-trash">
-      <p class="text-muted small">Deleted files stay here and do not use your storage. Restore them or delete them forever.</p>
-      <div class="card shadow-sm"><div class="table-responsive"><table class="table table-hover mb-0">
-        <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Deleted</th><th class="text-end">Actions</th></tr></thead>
-        <tbody id="trash-body"></tbody></table></div></div>
-    </div>
+    <div class="main">
+      <header class="topbar">
+        <button id="menu-btn" class="icon-btn d-lg-none" aria-label="Open menu"><i class="bi bi-list"></i></button>
+        <h1 id="page-title">My files</h1>
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <button class="icon-btn theme-toggle" title="Switch light / dark theme" aria-label="Switch theme"><i class="bi theme-icon bi-moon-stars"></i></button>
+          <div class="dropdown">
+            <button class="profile-btn" data-bs-toggle="dropdown" aria-expanded="false">
+              <span class="avatar"></span>
+              <span class="d-none d-sm-block text-start"><span id="who-name"></span><small id="who-role"></small></span>
+              <i class="bi bi-chevron-down small"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" style="min-width:250px">
+              <li class="px-2 py-2 d-flex gap-2 align-items-center"><span class="avatar"></span><div class="lh-sm"><div class="fw-bold" id="dd-name"></div><small class="text-muted" id="dd-email"></small></div></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><button class="dropdown-item" data-tab="profile"><i class="bi bi-person-circle"></i>Profile &amp; settings</button></li>
+              <li><button class="dropdown-item theme-toggle"><i class="bi theme-icon bi-moon-stars"></i>Switch theme</button></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><button class="dropdown-item text-danger" id="logout"><i class="bi bi-box-arrow-right"></i>Sign out</button></li>
+            </ul>
+          </div>
+        </div>
+      </header>
 
-    <!-- Activity -->
-    <div class="tab-section d-none" id="tab-logs">
-      <div class="card shadow-sm"><div class="table-responsive"><table class="table table-sm mb-0">
-        <thead><tr><th>Time</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
-        <tbody id="logs-body"></tbody></table></div></div>
-    </div>
+      <main class="content">
+        <!-- ===== My files ===== -->
+        <div class="tab-section" id="tab-files">
+          <h2 class="h4 fw-bold mb-3" id="hello"></h2>
+          <div class="row g-3 mb-3" id="file-stats"></div>
+          <div id="dropzone" class="dropzone mb-3" tabindex="0" role="button" aria-label="Upload files">
+            <i class="bi bi-cloud-arrow-up"></i>
+            <div class="fw-bold mt-1">Drop files here or click to browse</div>
+            <div class="small text-muted">PDF, TXT, CSV, DOCX, XLSX, PPTX, PNG, JPG, GIF, ZIP &middot; up to 10 MB each</div>
+            <div class="small fw-semibold mt-1" id="drop-target" style="color:var(--brand)"></div>
+            <input type="file" id="upload-file" multiple hidden>
+          </div>
+          <div class="row g-2 mb-3 align-items-center">
+            <div class="col-md-5"><input id="search" class="form-control" placeholder="Search all folders by file name"></div>
+            <div class="col-md-3"><select id="cat" class="form-select"><option value="">All categories</option><option>Documents</option><option>Images</option><option>Archives</option></select></div>
+            <div class="col-md-4"><div class="form-check"><input class="form-check-input" type="checkbox" id="upload-dup"><label class="form-check-label small" for="upload-dup">Allow duplicate uploads</label></div></div>
+          </div>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <nav aria-label="breadcrumb"><ol class="breadcrumb mb-0" id="crumbs"></ol></nav>
+            <button class="btn btn-ghost btn-sm" id="new-folder"><i class="bi bi-folder-plus me-1"></i>New folder</button>
+          </div>
+          <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+            <thead><tr><th>Name</th><th class="d-none d-md-table-cell">Size</th><th class="d-none d-lg-table-cell">Uploaded</th><th class="text-end">Actions</th></tr></thead>
+            <tbody id="files-body"></tbody></table></div></div>
+        </div>
 
-    <!-- Admin -->
-    <div class="tab-section d-none" id="tab-admin">
-      <div class="row g-3 mb-3" id="admin-stats"></div>
-      <div class="card shadow-sm mb-3"><div class="card-header">Users</div><div class="table-responsive"><table class="table mb-0">
-        <thead><tr><th>User</th><th>Role</th><th>Files</th><th>Used / Quota</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
-        <tbody id="admin-users"></tbody></table></div></div>
-      <div class="card shadow-sm"><div class="card-header">All activity</div><div class="table-responsive"><table class="table table-sm mb-0">
-        <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
-        <tbody id="admin-logs"></tbody></table></div></div>
+        <!-- ===== Vault ===== -->
+        <div class="tab-section d-none" id="tab-vault">
+          <div id="vault-setup" class="card d-none"><div class="card-body vault-hero">
+            <div class="lock"><i class="bi bi-key-fill"></i></div>
+            <h2 class="h4 fw-bold">Create your Vault PIN</h2>
+            <p class="text-muted">Choose 4 to 8 digits. You will need it every time you open the vault.</p>
+            <form id="vault-setup-form" class="d-grid gap-2 mx-auto" style="max-width:260px">
+              <input id="setup-pin" type="password" inputmode="numeric" pattern="\d{4,8}" class="form-control pin-input" placeholder="PIN" required>
+              <input id="setup-pin2" type="password" inputmode="numeric" pattern="\d{4,8}" class="form-control pin-input" placeholder="Repeat" required>
+              <button class="btn btn-sv">Create PIN</button>
+            </form></div></div>
+          <div id="vault-locked" class="card d-none"><div class="card-body vault-hero">
+            <div class="lock"><i class="bi bi-lock-fill"></i></div>
+            <h2 class="h4 fw-bold">Vault is locked</h2>
+            <p class="text-muted">Enter your PIN to open it.</p>
+            <form id="vault-unlock-form" class="d-grid gap-2 mx-auto" style="max-width:260px">
+              <input id="unlock-pin" type="password" inputmode="numeric" class="form-control pin-input" placeholder="PIN" required>
+              <button class="btn btn-sv">Unlock</button>
+            </form></div></div>
+          <div id="vault-open" class="d-none">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <span class="badge-soft"><i class="bi bi-unlock-fill me-1"></i>Vault is open</span>
+              <button id="vault-lock" class="btn btn-ghost btn-sm"><i class="bi bi-lock-fill me-1"></i>Lock vault</button>
+            </div>
+            <div id="vault-drop" class="dropzone amber mb-3" tabindex="0" role="button" aria-label="Upload to vault">
+              <i class="bi bi-safe2"></i><div class="fw-bold mt-1">Drop files into the vault or click to browse</div>
+              <input type="file" id="vault-file" multiple hidden>
+            </div>
+            <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+              <thead><tr><th>Name</th><th class="d-none d-md-table-cell">Size</th><th class="d-none d-lg-table-cell">Added</th><th class="text-end">Actions</th></tr></thead>
+              <tbody id="vault-body"></tbody></table></div></div>
+          </div>
+        </div>
+
+        <!-- ===== Recycle bin ===== -->
+        <div class="tab-section d-none" id="tab-trash">
+          <p class="text-muted">Deleted files wait here and do not use your storage. Restore them or delete them forever.</p>
+          <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+            <thead><tr><th>Name</th><th class="d-none d-md-table-cell">Size</th><th class="d-none d-lg-table-cell">Deleted</th><th class="text-end">Actions</th></tr></thead>
+            <tbody id="trash-body"></tbody></table></div></div>
+        </div>
+
+        <!-- ===== Activity ===== -->
+        <div class="tab-section d-none" id="tab-logs">
+          <div class="card"><div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Time</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
+            <tbody id="logs-body"></tbody></table></div></div>
+        </div>
+
+        <!-- ===== Admin ===== -->
+        <div class="tab-section d-none" id="tab-admin">
+          <div class="row g-3 mb-3" id="admin-stats"></div>
+          <div class="card mb-3"><div class="card-header">Storage requests</div><div class="table-responsive"><table class="table align-middle mb-0">
+            <thead><tr><th>User</th><th>Asked</th><th>Reason</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+            <tbody id="admin-reqs"></tbody></table></div></div>
+          <div class="card mb-3"><div class="card-header">Users</div><div class="table-responsive"><table class="table align-middle mb-0">
+            <thead><tr><th>User</th><th>Role</th><th>Files</th><th>Used / Quota</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+            <tbody id="admin-users"></tbody></table></div></div>
+          <div class="card"><div class="card-header">All activity</div><div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
+            <tbody id="admin-logs"></tbody></table></div></div>
+        </div>
+
+        <!-- ===== Profile & settings ===== -->
+        <div class="tab-section d-none" id="tab-profile">
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <div class="card h-100"><div class="card-body">
+                <h2 class="h5 fw-bold mb-3">Profile</h2>
+                <div class="d-flex align-items-center gap-3 mb-3">
+                  <span class="avatar lg"></span>
+                  <div class="d-flex flex-column gap-2">
+                    <button class="btn btn-sv btn-sm" id="avatar-pick"><i class="bi bi-camera me-1"></i>Change photo</button>
+                    <button class="btn btn-ghost btn-sm" id="avatar-remove"><i class="bi bi-trash3 me-1"></i>Remove photo</button>
+                    <input type="file" id="avatar-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+                  </div>
+                </div>
+                <div class="form-text mb-3">PNG, JPG, GIF or WEBP, up to 2 MB. Your photo does not use your storage.</div>
+                <form id="profile-form">
+                  <div class="mb-3"><label class="form-label fw-semibold">Display name</label><input id="pf-display" class="form-control" maxlength="60" placeholder="How should we call you?"></div>
+                  <div class="row g-2 mb-3">
+                    <div class="col-sm-6"><label class="form-label fw-semibold">Username</label><input id="pf-username" class="form-control" readonly></div>
+                    <div class="col-sm-6"><label class="form-label fw-semibold">Email</label><input id="pf-email" class="form-control" readonly></div>
+                  </div>
+                  <div class="d-flex align-items-center gap-3"><button class="btn btn-sv">Save profile</button><span class="badge-soft" id="pf-role"></span></div>
+                </form>
+              </div></div>
+            </div>
+            <div class="col-lg-6 d-flex flex-column gap-3">
+              <div class="card"><div class="card-body">
+                <h2 class="h5 fw-bold mb-2">Storage</h2>
+                <div class="progress" style="height:10px"><div id="pf-bar" class="progress-bar" style="width:0%"></div></div>
+                <div class="small text-muted mt-2" id="pf-storage"></div>
+                <div id="bonus-list" class="mt-3"></div>
+                <div class="mt-3"><button class="btn btn-sv btn-sm" id="req-storage"><i class="bi bi-plus-circle me-1"></i>Request more storage</button></div>
+                <div id="req-list" class="mt-3"></div>
+              </div></div>
+              <div class="card"><div class="card-body">
+                <h2 class="h5 fw-bold mb-3">Appearance</h2>
+                <div class="seg" role="group" aria-label="Theme">
+                  <button data-theme-pref="light"><i class="bi bi-sun"></i>Light</button>
+                  <button data-theme-pref="dark"><i class="bi bi-moon-stars"></i>Dark</button>
+                  <button data-theme-pref="system"><i class="bi bi-circle-half"></i>System</button>
+                </div>
+              </div></div>
+              <div class="card"><div class="card-body">
+                <h2 class="h5 fw-bold mb-3">Change password</h2>
+                <form id="password-form">
+                  <div class="mb-2"><input id="pw-current" type="password" class="form-control" placeholder="Current password" autocomplete="current-password" required></div>
+                  <div class="mb-2"><input id="pw-new" type="password" class="form-control" placeholder="New password" minlength="8" autocomplete="new-password" required></div>
+                  <div class="mb-3"><input id="pw-new2" type="password" class="form-control" placeholder="Repeat new password" minlength="8" autocomplete="new-password" required>
+                    <div class="form-text">At least 8 characters, with a letter and a digit.</div></div>
+                  <button class="btn btn-sv">Update password</button>
+                </form>
+              </div></div>
+            </div>
+          </div>
+        </div>
+      </main>
     </div>
   </div>
 </section>
 
-<!-- Modal -->
+<!-- ===== Shared modal ===== -->
 <div class="modal fade" id="modal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
-  <div class="modal-header"><h2 class="modal-title h5" id="modal-title"></h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-header"><h2 class="modal-title h5 fw-bold" id="modal-title"></h2><button class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
   <div class="modal-body" id="modal-body"></div>
 </div></div></div>
 

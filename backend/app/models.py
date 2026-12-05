@@ -24,6 +24,17 @@ class User(Base):
     vault_failed_attempts = Column(Integer, nullable=False, default=0)
     vault_locked_until = Column(DateTime)
     is_active = Column(Boolean, nullable=False, default=True)
+    display_name = Column(String(60))
+    avatar_path = Column(String(300))      # storage key of the profile photo
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class Folder(Base):
+    __tablename__ = "folders"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    parent_id = Column(Integer, ForeignKey("folders.id", ondelete="CASCADE"), index=True)
+    name = Column(String(60), nullable=False)
     created_at = Column(DateTime, nullable=False, default=utcnow)
 
 
@@ -32,6 +43,7 @@ class FileRecord(Base):
     __tablename__ = "files"
     id = Column(Integer, primary_key=True, autoincrement=True)
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    folder_id = Column(Integer, ForeignKey("folders.id", ondelete="SET NULL"), index=True)
     original_name = Column(String(255), nullable=False)
     storage_path = Column(String(300), nullable=False, unique=True)   # unique object key
     mime_type = Column(String(100), nullable=False)
@@ -91,3 +103,31 @@ class ActivityLog(Base):
     detail = Column(String(255))
     ip_address = Column(String(45))
     created_at = Column(DateTime, nullable=False, default=utcnow, index=True)
+
+
+class StorageRequest(Base):
+    """A user asks the admin for extra storage."""
+    __tablename__ = "storage_requests"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    requested_mb = Column(Integer, nullable=False)
+    reason = Column(String(255), nullable=False)
+    status = Column(String(10), nullable=False, default="pending")   # pending | approved | rejected
+    granted_mb = Column(Integer)
+    admin_note = Column(String(255))
+    decided_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    user_seen = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+    decided_at = Column(DateTime)
+
+
+class StorageBonus(Base):
+    """One-time storage rewards. The unique key stops a reward being earned twice."""
+    __tablename__ = "storage_bonuses"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(30), nullable=False)
+    mb = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (UniqueConstraint("user_id", "kind", name="uq_bonus_user_kind"),)

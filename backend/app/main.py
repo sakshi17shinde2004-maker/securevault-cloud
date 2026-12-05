@@ -3,14 +3,32 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect, text
 
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .models import User
-from .routers import admin, auth, files, share, vault
+from .routers import admin, auth, files, folders, profile, share, storage, vault
 from .security import hash_password
 
 logger = logging.getLogger("securevault")
+
+
+def ensure_columns(eng=engine):
+    """Adds new columns to tables created by an older version (simple auto-migration)."""
+    insp = inspect(eng)
+    ucols = {c["name"] for c in insp.get_columns("users")}
+    fcols = {c["name"] for c in insp.get_columns("files")}
+    with eng.begin() as conn:
+        if "display_name" not in ucols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(60) NULL"))
+        if "avatar_path" not in ucols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN avatar_path VARCHAR(300) NULL"))
+        if "folder_id" not in fcols:
+            conn.execute(text("ALTER TABLE files ADD COLUMN folder_id INTEGER NULL"))
+            if eng.dialect.name == "mysql":
+                conn.execute(text("ALTER TABLE files ADD CONSTRAINT fk_files_folder "
+                                  "FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL"))
 
 
 def seed_admin():
@@ -29,7 +47,8 @@ def seed_admin():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(engine)     # creates missing tables (incl. new ones)
+    ensure_columns()                     # adds missing columns to old tables
     seed_admin()
     yield
 
@@ -51,7 +70,8 @@ def health():
     return {"status": "ok", "storage": settings.STORAGE_BACKEND}
 
 
-for r in (auth.router, files.router, share.router, vault.router, admin.router):
+for r in (auth.router, profile.router, folders.router, storage.router, files.router,
+          share.router, vault.router, admin.router):
     app.include_router(r)
 
 # Frontend is served last so /api/* routes always win

@@ -9,7 +9,7 @@ from ..database import get_db
 from ..deps import client_ip, current_user, vault_ok, vault_required
 from ..models import FileRecord, User, utcnow
 from ..security import create_token, hash_password, verify_password
-from ..services import create_file, file_out, log, read_upload
+from ..services import create_file, file_out, grant_bonus, log, read_upload
 
 router = APIRouter(prefix="/api/vault", tags=["vault"])
 MAX_ATTEMPTS, LOCK_MINUTES = 5, 5
@@ -34,6 +34,7 @@ def setup(body: PinIn, request: Request, user: User = Depends(current_user), db:
         raise HTTPException(400, "Vault PIN is already set")
     user.vault_pin_hash = hash_password(body.pin)
     log(db, user.id, "vault_setup", None, "", client_ip(request))
+    grant_bonus(db, user, "vault_pin", client_ip(request))
     db.commit()
     return {"configured": True}
 
@@ -82,6 +83,7 @@ def move(file_id: int, body: MoveIn, request: Request, user: User = Depends(curr
     if not f or f.owner_id != user.id or f.is_deleted:
         raise HTTPException(404, "File not found")
     f.is_vault = body.to_vault
+    f.folder_id = None          # vault files live outside folders
     log(db, user.id, "vault_move_in" if body.to_vault else "vault_move_out", f.id, f.original_name,
         client_ip(request))
     db.commit()

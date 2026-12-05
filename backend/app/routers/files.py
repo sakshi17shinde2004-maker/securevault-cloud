@@ -10,7 +10,7 @@ from ..database import get_db
 from ..deps import client_ip, current_user, vault_ok
 from ..models import FileRecord, ShareLink, User, utcnow
 from ..security import hash_token
-from ..services import (add_version, create_file, file_out, file_response, iso, log,
+from ..services import (add_version, create_file, file_out, file_response, get_folder_owned, iso, log,
                         permanent_delete, read_upload, restore_from_trash, restore_version,
                         soft_delete)
 from ..storage import get_storage
@@ -31,6 +31,7 @@ def get_owned(db: Session, user: User, file_id: int, unlocked: bool) -> FileReco
 @router.get("/files")
 def list_files(q: Optional[str] = None, category: Optional[str] = None,
                user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Flat list of all normal files (used for search)."""
     qs = db.query(FileRecord).filter(FileRecord.owner_id == user.id,
                                      FileRecord.is_deleted.is_(False),
                                      FileRecord.is_vault.is_(False))
@@ -43,9 +44,29 @@ def list_files(q: Optional[str] = None, category: Optional[str] = None,
 
 @router.post("/files/upload", status_code=201)
 def upload(request: Request, file: UploadFile = File(...), allow_duplicate: bool = Form(False),
+           folder_id: Optional[int] = Form(None),
            user: User = Depends(current_user), db: Session = Depends(get_db)):
     data = read_upload(file)
-    return file_out(create_file(db, user, file.filename, data, False, allow_duplicate, client_ip(request)))
+    return file_out(create_file(db, user, file.filename, data, False, allow_duplicate,
+                                client_ip(request), folder_id))
+
+
+class MoveIn(BaseModel):
+    folder_id: Optional[int] = None     # null = top level
+
+
+@router.post("/files/{file_id}/move")
+def move_file(file_id: int, body: MoveIn, request: Request, user: User = Depends(current_user),
+              db: Session = Depends(get_db), unlocked: bool = Depends(vault_ok)):
+    f = get_owned(db, user, file_id, unlocked)
+    if f.is_vault or f.is_deleted:
+        raise HTTPException(400, "This file cannot be moved to a folder")
+    if body.folder_id is not None:
+        get_folder_owned(db, user, body.folder_id)
+    f.folder_id = body.folder_id
+    log(db, user.id, "file_move", f.id, f.original_name, client_ip(request))
+    db.commit()
+    return file_out(f)
 
 
 def _serve(file_id, request, user, db, unlocked, inline_wanted):
